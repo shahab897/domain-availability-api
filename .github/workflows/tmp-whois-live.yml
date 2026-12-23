@@ -1,0 +1,18 @@
+name: Temporary live WHOIS check
+on:
+  push:
+    branches: [claude/project-thread-x0fgdk]
+permissions:
+  contents: read
+jobs:
+  whois:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: node .github/tmp/live.js results
+      - run: node .github/tmp/live.js raw
