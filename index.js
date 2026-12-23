@@ -1,66 +1,26 @@
 const express = require('express');
-const whois = require('whois');
+const { createChecker, parseDomain } = require('./availability');
 
 const app = express();
+const checkAvailability = createChecker();
 
-// One dot-separated part of a domain name. Unicode letters are allowed because
-// whois converts internationalized names to punycode itself.
-const DOMAIN_LABEL = /^(?!-)[\p{L}\p{M}\p{N}\p{Join_Control}-]{1,63}(?<!-)$/u;
-
-function isValidDomain(name) {
-    if (typeof name !== 'string' || name.length > 253) {
-        return false;
+async function respond(name, res) {
+    if (name === undefined || name === null || name === '') {
+        res.status(400).json({ error: 'Domain name is required' });
+        return;
     }
-    const labels = name.split('.');
-    const tld = labels[labels.length - 1];
-    return labels.length > 1 && labels.every((label) => DOMAIN_LABEL.test(label)) && !/^\d+$/.test(tld);
+    const domain = parseDomain(name);
+    if (!domain) {
+        res.status(400).json({ error: 'Invalid domain name. Use a registrable name, such as example.com' });
+        return;
+    }
+    res.json(await checkAvailability(domain));
 }
 
-function requireValidDomain(getName) {
-    return (req, res, next) => {
-        const name = getName(req);
-        if (name === undefined || name === null || name === '') {
-            return res.status(400).json({ error: 'Domain name is required' });
-        }
-        if (!isValidDomain(name)) {
-            return res.status(400).json({ error: 'Invalid domain name' });
-        }
-        next();
-    };
-}
-
-app.get('/domain/:name?', requireValidDomain((req) => req.params.name), (req, res) => {
-    const domainName = req.params.name;
-
-    whois.lookup(domainName, function (err, data) {
-        if (err) {
-            res.status(500).json({ error: err.message });
-        } else {
-            if (data.indexOf("No match for") != -1) {
-                res.json({ status: 'available' });
-            } else {
-                res.json({ status: 'unavailable' });
-            }
-        }
-    });
-});
+app.get('/domain/:name?', (req, res) => respond(req.params.name, res));
 
 /*Post Example*/
-app.post('/domain', express.json(), requireValidDomain((req) => req.body.name), (req, res) => {
-    const domainName = req.body.name;
-
-    whois.lookup(domainName, function (err, data) {
-        if (err) {
-            res.status(500).json({ error: err.message });
-        } else {
-            if (data.indexOf("No match for") != -1) {
-                res.json({ status: 'available' });
-            } else {
-                res.json({ status: 'unavailable' });
-            }
-        }
-    });
-});
+app.post('/domain', express.json(), (req, res) => respond(req.body.name, res));
 
 // Malformed JSON bodies and malformed URL encoding reach here with status 400.
 app.use((err, req, res, next) => {
