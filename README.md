@@ -1,6 +1,6 @@
 # Domain Availability API
 
-A simple API that checks the availability of a domain name using the whois package.
+A simple API that checks the availability of a domain name using RDAP, with WHOIS as a fallback.
 
 ## Getting Started
 
@@ -8,7 +8,7 @@ These instructions will get you a copy of the project up and running on your loc
 
 ### Prerequisites
 
-- Node.js
+- Node.js 18 or later
 - npm
 
 ### Installing
@@ -31,13 +31,27 @@ The server will start running on `http://localhost:3000`
 
 Make a GET request to the endpoint `http://localhost:3000/domain/:name`, where `:name` is the domain name you want to check.
 
-The API will return a JSON response with the following format:
+Or make a POST request to `http://localhost:3000/domain` with a JSON body such as `{"name": "example.com"}`.
 
-{
-"status": "available" | "unavailable"
-}
+The API returns one of these JSON responses:
+
+    {"status": "available", "source": "rdap"}
+    {"status": "unavailable", "source": "whois"}
+    {"status": "unknown", "reason": "RDAP returned HTTP 429; WHOIS reply was unclear"}
+
+- `source` says which lookup gave the answer.
+- `unknown` means neither lookup gave a clear answer, for example because of a rate limit or a network failure. Do not treat it as available.
+- `available` means the registry has no registration for the name. Reserved, blocked or premium names can also look this way, so confirm with a registrar before relying on it.
+- A name that cannot be registered directly, such as `www.example.com` or `co.uk`, returns HTTP 400 with an `error`.
+
+## Tests
+
+    npm test
+
+The tests do not use the network.
 
 ## Built With
 
 - [Express](https://expressjs.com/) - The web framework used
-- [whois](https://www.npmjs.com/package/whois) - The package used to check domain availability
+- [whois](https://www.npmjs.com/package/whois) - WHOIS fallback
+- [tldts](https://www.npmjs.com/package/tldts) - Recognises registrable names such as `example.co.uk`

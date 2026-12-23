@@ -1,40 +1,24 @@
 const express = require('express');
-const whois = require('whois');
+const { createChecker, parseDomain } = require('./availability');
 
 const app = express();
+const checkAvailability = createChecker();
 
-app.get('/domain/:name', (req, res) => {
-    const domainName = req.params.name;
+app.use(express.json());
 
-    whois.lookup(domainName, function (err, data) {
-        if (err) {
-            res.status(500).json({ error: err.message });
-        } else {
-            if (data.indexOf("No match for") != -1) {
-                res.json({ status: 'available' });
-            } else {
-                res.json({ status: 'unavailable' });
-            }
-        }
-    });
-});
+async function respond(name, res) {
+    const domain = parseDomain(name);
+    if (!domain) {
+        res.status(400).json({ error: 'Provide a registrable domain name, such as example.com' });
+        return;
+    }
+    res.json(await checkAvailability(domain));
+}
+
+app.get('/domain/:name', (req, res) => respond(req.params.name, res));
 
 /*Post Example*/
-app.post('/domain', (req, res) => {
-    const domainName = req.body.name;
-
-    whois.lookup(domainName, function (err, data) {
-        if (err) {
-            res.status(500).json({ error: err.message });
-        } else {
-            if (data.indexOf("No match for") != -1) {
-                res.json({ status: 'available' });
-            } else {
-                res.json({ status: 'unavailable' });
-            }
-        }
-    });
-});
+app.post('/domain', (req, res) => respond(req.body.name, res));
 
 app.listen(3000, () => {
     console.log('Server running on port 3000');
