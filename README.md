@@ -31,9 +31,11 @@ The server will start running on `http://localhost:3000`
 
 Make a GET request to the endpoint `http://localhost:3000/domain/:name`, where `:name` is the domain name you want to check.
 
-Or make a POST request to `http://localhost:3000/domain` with a JSON body such as `{"name": "example.com"}`.
+Or make a POST request to `http://localhost:3000/domain` with the domain name in a JSON body. The `Content-Type: application/json` header is required:
 
-The API returns one of these JSON responses:
+    curl -X POST http://localhost:3000/domain -H "Content-Type: application/json" -d '{"name": "example.com"}'
+
+Both endpoints return one of these JSON responses:
 
     {"status": "available", "source": "rdap"}
     {"status": "unavailable", "source": "whois"}
@@ -42,7 +44,8 @@ The API returns one of these JSON responses:
 - `source` says which lookup gave the answer.
 - `unknown` means neither lookup gave a clear answer, for example because of a rate limit or a network failure. Do not treat it as available.
 - `available` means the registry has no registration for the name. Reserved, blocked or premium names can also look this way, so confirm with a registrar before relying on it.
-- A name that cannot be registered directly, such as `www.example.com` or `co.uk`, returns HTTP 400 with an `error`.
+
+If the domain name is missing or invalid, or the POST body is not valid JSON, the response is a `400` with an `error` message. A name that cannot be registered directly, such as `www.example.com` or `co.uk`, counts as invalid.
 
 ## Tests
 
