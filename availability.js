@@ -6,6 +6,9 @@ const BOOTSTRAP_URL = 'https://data.iana.org/rdap/dns.json';
 const BOOTSTRAP_TTL_MS = 24 * 60 * 60 * 1000;
 const TIMEOUT_MS = 10000;
 
+// Registries that run RDAP but are missing from IANA's list. Their WHOIS refuses public queries.
+const UNLISTED_RDAP = { ch: 'https://rdap.nic.ch/', li: 'https://rdap.nic.li/' };
+
 /*
  * Whole-line phrases registries use for "this name is not registered".
  * A phrase inside a longer line (legal text, a registrant's name) does not count.
@@ -15,7 +18,7 @@ const NOT_REGISTERED = [
     'no match for "?(domain )?NAME"?',
     'no match(!!)?',
     'no match found for "?NAME"?',
-    '(domain )?not found',
+    '(the queried object does not exist: )?(domain )?not found',
     'not found: NAME',
     'domain "?NAME"? (was )?not found',
     'no data found',
@@ -30,7 +33,7 @@ const NOT_REGISTERED = [
 ];
 
 // Fields that only appear once a name has been registered.
-const REGISTRATION_FIELD = /^\W*(registrar|registrant|holder|created|creation date|registered( on| date)?|expiry date|paid-till|nserver|name ?servers?|changed)\b[^:\]]*[:\]]/im;
+const REGISTRATION_FIELD = /^\W*(registrar|registrant|holder|created|creation date|registered( on| date)?|expiry date|paid-till|nserver|name ?servers?|changed)\b[^:\]\n]*[:\]]/im;
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -60,11 +63,29 @@ function parseDomain(input) {
     return parse(domain, { allowPrivateDomains: false }).domain === domain ? domain : null;
 }
 
-function whoisLookup(domain) {
+function queryWhois(name, options) {
     return new Promise((resolve, reject) => {
         // follow: 0 keeps the registry's own answer instead of the registrar's.
-        whois.lookup(domain, { follow: 0, timeout: TIMEOUT_MS }, (err, data) => (err ? reject(err) : resolve(data)));
+        whois.lookup(name, { follow: 0, timeout: TIMEOUT_MS, ...options }, (err, data) => (err ? reject(err) : resolve(data)));
     });
+}
+
+const movedServers = new Map();
+
+async function whoisLookup(domain, query = queryWhois) {
+    const tld = domain.split('.').pop();
+    if (!movedServers.has(tld)) {
+        try {
+            return await query(domain);
+        } catch (err) {
+            if (err.code !== 'ENOTFOUND' && !/no whois server is known/.test(err.message)) throw err;
+            // The whois package's server list is out of date for this ending, so ask IANA.
+            const found = /^whois:[ \t]*(\S+)/m.exec(await query(tld, { server: 'whois.iana.org' }));
+            if (!found) throw err;
+            movedServers.set(tld, found[1]);
+        }
+    }
+    return query(domain, { server: movedServers.get(tld) });
 }
 
 function createChecker({ fetch = globalThis.fetch, lookup = whoisLookup } = {}) {
@@ -76,6 +97,7 @@ function createChecker({ fetch = globalThis.fetch, lookup = whoisLookup } = {}) 
     });
 
     async function rdapServer(domain) {
+        const tld = domain.split('.').pop();
         if (!bootstrap || Date.now() - bootstrap.fetchedAt > BOOTSTRAP_TTL_MS) {
             try {
                 const res = await get(BOOTSTRAP_URL, 'application/json');
@@ -83,7 +105,7 @@ function createChecker({ fetch = globalThis.fetch, lookup = whoisLookup } = {}) 
                 const servers = new Map();
                 for (const [tlds, urls] of (await res.json()).services) {
                     const url = urls.find((u) => u.startsWith('https:')) || urls[0];
-                    for (const tld of tlds) servers.set(tld.toLowerCase(), url);
+                    for (const listed of tlds) servers.set(listed.toLowerCase(), url);
                 }
                 bootstrap = { servers, fetchedAt: Date.now() };
             } catch (err) {
@@ -91,7 +113,7 @@ function createChecker({ fetch = globalThis.fetch, lookup = whoisLookup } = {}) 
                 // Otherwise keep using the previous list.
             }
         }
-        return bootstrap.servers.get(domain.split('.').pop());
+        return bootstrap.servers.get(tld) || UNLISTED_RDAP[tld];
     }
 
     async function checkRdap(domain) {
@@ -126,4 +148,4 @@ function createChecker({ fetch = globalThis.fetch, lookup = whoisLookup } = {}) 
     };
 }
 
-module.exports = { createChecker, interpretWhois, parseDomain };
+module.exports = { createChecker, interpretWhois, parseDomain, whoisLookup };
