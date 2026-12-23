@@ -31,10 +31,20 @@ The server will start running on `http://localhost:3000`
 
 Make a GET request to the endpoint `http://localhost:3000/domain/:name`, where `:name` is the domain name you want to check.
 
-The API will return a JSON response with the following format:
+Or make a POST request to `http://localhost:3000/domain` with the domain name in a JSON body. The `Content-Type: application/json` header is required:
+
+    curl -X POST http://localhost:3000/domain -H "Content-Type: application/json" -d '{"name": "example.com"}'
+
+Both endpoints will return a JSON response with the following format:
 
 {
 "status": "available" | "unavailable"
+}
+
+If the domain name is missing or invalid, or the POST body is not valid JSON, the response is a `400` with an error message:
+
+{
+"error": "Invalid domain name"
 }
 
 ## Built With
